@@ -4,7 +4,7 @@ Module of keycloak-extensions; build commands and the release process are in the
 
 ## What this is
 
-Links an existing local user (no federation link) to the LDAP entry with the same username, keeping the user's ID.
+Links an existing user (local, or linked to a deleted entry of the same provider) to the LDAP entry with the same username, keeping the user's ID.
 For applications that store Keycloak user IDs: a person's LDAP entry is deleted, a local placeholder with the old ID
 is created, the person returns with a new entry (new UUID); instead of letting Keycloak import a new user, the
 placeholder is linked.
@@ -18,6 +18,7 @@ placeholder is linked.
   `LDAPStorageProvider#doImportUser` on the existing user: `setEnabled(true)`, all mappers sorted with
   `LDAPMappersComparator.sortDesc()` and `onImportUserFromLDAP(entry, user, realm, isCreate=true)`, federation link,
   `LDAP_ID`, `LDAP_ENTRY_DN`, trusted e-mail, Kerberos principal. Cache eviction on apply.
+  A present link is only replaced if `loadLDAPUserByUuid(LDAP_ID)` finds nothing (`whyLinkIsNotStale`).
   A preview (`apply=false`) runs the same steps and calls `setRollbackOnly()`. A `ModelException` from a mapper
   (e.g. `ModelDuplicateException` for the e-mail, which `UserAttributeLDAPStorageMapper#checkDuplicateEmail`
   raises after marking rollback-only itself) becomes a problem in the result.
@@ -49,7 +50,7 @@ placeholder is linked.
 Keycloak reaches LDAP through `Testcontainers.exposeHostPorts` / `host.testcontainers.internal`. Placeholders are
 created by partial import (keeps the ID) before their LDAP entry exists. Covered: preview changes nothing, attach
 keeps ID and role mappings and allows LDAP sign-in, exact username match (`test` vs `test.a`/`a.test`), e-mail
-conflict refused without changes, `view-users` gets 403 and `manage-users` works, the tab's create/update path
+conflict refused without changes, stale link replaced but not one to a renamed entry, `view-users` gets 403 and `manage-users` works, the tab's create/update path
 (preview, wrong confirmation, attach, empty stored config).
 
 `-Dldaprelink.it.keycloak=http://localhost:8080` runs the same tests against a running Keycloak (admin/admin in

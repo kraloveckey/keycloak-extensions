@@ -6,7 +6,7 @@
 
 	<groupId>io.github.kraloveckey</groupId>
 	<artifactId>keycloak-extensions</artifactId>
-	<version>0.3.1</version>
+	<version>0.4.0</version>
 	<packaging>pom</packaging>
 
 	<name>Keycloak Extensions</name>
@@ -32,6 +32,10 @@
 		<module>keycloak-access-policy</module>
 		<module>keycloak-idp-link-by-attribute</module>
 		<module>keycloak-ldap-relink</module>
+		<module>keycloak-google-workspace</module>
+		<module>keycloak-user-cleanup</module>
+		<module>keycloak-event-notification</module>
+		<module>keycloak-group-rules</module>
 	</modules>
 
 	<properties>
@@ -92,6 +96,12 @@
 				<scope>provided</scope>
 			</dependency>
 
+			<dependency>
+				<groupId>org.keycloak</groupId>
+				<artifactId>keycloak-model-jpa</artifactId>
+				<version>${keycloak.version}</version>
+				<scope>provided</scope>
+			</dependency>
 			<dependency>
 				<groupId>org.keycloak</groupId>
 				<artifactId>keycloak-ldap-federation</artifactId>

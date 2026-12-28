@@ -10,7 +10,14 @@ Extensions for Keycloak. Every extension is a separate jar: install only the one
 | [keycloak-access-policy](keycloak-access-policy/README.md) | One JSON policy per realm that decides who may sign in to which client: by realm roles, client roles (of any client) and groups, including subgroups. Checked on every sign-in, SSO included. |
 | [keycloak-login-notification](keycloak-login-notification/README.md) | E-mails users about a sign-in after a long absence and/or from an IP address they have not used recently. Works with read-only LDAP, never blocks a sign-in. |
 | [keycloak-idp-link-by-attribute](keycloak-idp-link-by-attribute/README.md) | First sign-in through Google or another identity provider: links the provider account to the existing user whose custom attribute (e.g. `workEmail`) equals the provider's e-mail. Clear error pages for not found, duplicates, disabled and already linked users. |
-| [keycloak-ldap-relink](keycloak-ldap-relink/README.md) | Links an existing local user to the LDAP entry with the same username, keeping the user's ID, roles and groups. For people who come back after their LDAP account was deleted. Admin console tab, REST endpoint and script, each with a preview. |
+| [keycloak-ldap-relink](keycloak-ldap-relink/README.md) | Links an existing user to the LDAP entry with the same username, keeping the user's ID, roles and groups. For people who come back after their LDAP account was deleted: replaces the link to the deleted entry, or links a local placeholder. Admin console tab, REST endpoint and script, each with a preview. |
+| [keycloak-google-workspace](keycloak-google-workspace/README.md) | Periodic sync of Google Workspace groups, nested groups included, to Keycloak groups, and of Google identity provider links to users. Set up under "User federation" like LDAP, with a dry run and a safeguard against mass removals. |
+| [keycloak-user-cleanup](keycloak-user-cleanup/README.md) | Takes roles, groups and identity provider links away from disabled users, except the realm's defaults. Periodically or by hand, with a dry run, a limit per run and a record of what was removed. |
+| [keycloak-event-notification](keycloak-event-notification/README.md) | E-mails administrators about admin events and selected user events: names instead of IDs, batches, urgent changes at once, secrets masked, nothing lost while the mail server is down. |
+| [keycloak-group-rules](keycloak-group-rules/README.md) | Puts users into groups by rules such as "from LDAP and not in /Contractors" or "department is Sales*". Periodically or by hand, with a dry run and a safeguard against mass removals. |
+
+[scripts/update-keycloak.sh](scripts/update-keycloak.sh) upgrades Keycloak and the extensions on a server, see
+[Update](#update).
 
 Each README describes what the extension does, how to set it up and how to troubleshoot it.
 
@@ -30,6 +37,10 @@ keycloak-access-policy-<version>-kc<Keycloak version>.jar
 keycloak-login-notification-<version>-kc<Keycloak version>.jar
 keycloak-idp-link-by-attribute-<version>-kc<Keycloak version>.jar
 keycloak-ldap-relink-<version>-kc<Keycloak version>.jar
+keycloak-google-workspace-<version>-kc<Keycloak version>.jar
+keycloak-user-cleanup-<version>-kc<Keycloak version>.jar
+keycloak-event-notification-<version>-kc<Keycloak version>.jar
+keycloak-group-rules-<version>-kc<Keycloak version>.jar
 ```
 
 Take the jars whose `kc` version matches your server.
@@ -60,8 +71,9 @@ JDK 21 or newer. The included `./mvnw` downloads Maven.
 ```
 
 Every extension ends up in `<extension>/target/<extension>.jar`. Without `-Dkeycloak.version` the build uses the
-version in the root `pom.xml`; use your server's version (`kc.sh --version`) for jars you install. The unit tests need nothing; the impersonation
-and ldap-relink integration tests need Docker (Testcontainers).
+version in the root `pom.xml`; use your server's version (`kc.sh --version`) for jars you install. The unit tests need nothing; the impersonation,
+ldap-relink, google-workspace, user-cleanup, event-notification and group-rules integration
+tests need Docker (Testcontainers).
 
 ## Install
 
@@ -70,8 +82,11 @@ and ldap-relink integration tests need Docker (Testcontainers).
 2. If Keycloak starts with `--optimized` or runs from a custom image, run `kc.sh build` or rebuild the image.
 3. Restart Keycloak. The log shows one `KC-SERVICES0047: <id> (...) is implementing the internal SPI ...` warning
    per installed provider: `impersonation` (twice), `access-policy`, `login-notification`,
-   `idp-detect-existing-by-attribute`, `ldap-relink` (twice). They are expected.
+   `idp-detect-existing-by-attribute`, `ldap-relink` (twice), `event-notification`. They are expected.
+   `google-workspace`, `user-cleanup` and `group-rules` use a public SPI and log none.
 4. Set up each extension as its README describes.
+
+`scripts/update-keycloak.sh` does steps 1-3, and Keycloak upgrades, see [Update](#update).
 
 | Symptom                                       | Cause and fix                                                                             |
 |-----------------------------------------------|-------------------------------------------------------------------------------------------|
@@ -79,6 +94,55 @@ and ldap-relink integration tests need Docker (Testcontainers).
 | `Could not find a valid Docker environment`   | Tests need Docker. Build with `-DskipTests`, start Docker or set `DOCKER_HOST`.            |
 | No `KC-SERVICES0047` line for an extension    | The jar is not in `providers/`, or `kc.sh build` was not run for an optimized start.       |
 | An authenticator is missing in "Add step"     | Same as above; restart after adding the jar.                                               |
+
+## Update
+
+[scripts/update-keycloak.sh](scripts/update-keycloak.sh) updates an installation made from the Keycloak archive, with a
+systemd service. It takes the jars from this repository's releases, so nothing has to be built by hand. Needs `curl`,
+`jq`, `tar` and root.
+
+```sh
+./update-keycloak.sh check                                         # installed and available versions, changes nothing
+./update-keycloak.sh extensions                                    # newest jars for the installed Keycloak
+./update-keycloak.sh extensions --add keycloak-google-workspace    # and install one more
+./update-keycloak.sh keycloak latest                               # upgrade Keycloak and the extensions
+```
+
+It shows what it is going to do and asks; `--yes` skips the question. `keycloak` works in this order:
+
+1. Refuses to go on if there is no release of the installed extensions for the new Keycloak version.
+2. Downloads Keycloak and the jars, checks their SHA-256, copies `conf`, `providers`, `themes` and `ssl` from the
+   installed version, replaces the jars and runs `kc.sh build`. Keycloak keeps running.
+3. Stops Keycloak, runs `BACKUP_CMD`, renames the directories and starts the new version. The old one stays next to it
+   as `keycloak-<version>-old`.
+
+`extensions` stops Keycloak while `kc.sh build` runs and puts the old jars back if the build fails.
+
+Settings are environment variables or a file named by `UPDATE_CONFIG`; `--help` lists them. Example:
+
+```sh
+KC_HOME=/opt/keycloak
+PROXY_SERVICE=nginx
+KC_CHECK_URL=https://127.0.0.1:8443/
+BACKUP_CMD='runuser -u postgres -- pg_dump -Fc keycloak > /var/backups/keycloak-$(date +%F-%H%M).dump'
+```
+
+`KC_CHECK_URL` has to be a page that the running Keycloak answers, with the port and `http-relative-path` of your
+`keycloak.conf`; the script refuses to start if it does not. While Keycloak starts it answers with 503, which counts as
+"not yet".
+
+A new Keycloak version migrates the database when it starts, so going back needs that backup, not only the old
+directory. Jars from elsewhere are copied unchanged; check yourself that they support the new version. On a cluster, stop
+all nodes first when the Keycloak upgrading guide asks for it.
+
+Changes made in `bin/kc.sh` are lost with every upgrade. `kc.sh` reads the same settings from the environment, so set them
+once with `systemctl edit keycloak`:
+
+```ini
+[Service]
+Environment="JAVA_OPTS_KC_HEAP=-Xms512m -Xmx4096m"
+Environment="JAVA_OPTS_APPEND=-XX:MaxMetaspaceSize=1024m"
+```
 
 ## Try it locally
 
@@ -98,6 +162,7 @@ Admin console: `http://admin.auth.localhost:8080` (`admin`/`admin`); realm pages
 ```
 pom.xml                         parent: Keycloak version, JDK, dependency and plugin versions, module list
 keycloak-<extension>/           one Maven module per extension, with its own README
+scripts/                        update of Keycloak and the extensions on a server
 dev/                            docker compose + nginx for local testing
 .github/                        CI, releases for every Keycloak version, Dependabot
 ```

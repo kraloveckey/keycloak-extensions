@@ -2,7 +2,7 @@
 
 Part of [keycloak-extensions](../README.md).
 
-Links an existing **local** user to the LDAP entry with the same username, and the user **keeps its ID**, roles,
+Links an existing user to the LDAP entry with the same username, and the user **keeps its ID**, roles,
 groups, consents and everything else stored for it. From then on it is an ordinary LDAP user: password from LDAP,
 attributes from the LDAP mappers, periodic sync.
 
@@ -11,6 +11,9 @@ disabled and later deleted, so Keycloak removes the imported user. To keep the I
 local placeholder user with the same ID is created. When the person comes back, LDAP gets a new entry with the old
 username but a new UUID (`objectGUID`, `entryUUID`), and Keycloak would import it as a new user with a new ID. With
 this extension the placeholder is linked to the new entry instead: no database edits, no restart.
+
+Placeholders are not even necessary: Keycloak can keep the users of deleted LDAP entries itself, and this extension links
+those as well. See [Two ways to keep people who left](#two-ways-to-keep-people-who-left).
 
 ## What linking does
 
@@ -42,7 +45,8 @@ Linking is refused, with the reason, when:
 - the entry's username differs from the user's (servers with unusual matching rules);
 - the entry is already linked to another Keycloak user;
 - another user already has the entry's e-mail (and the realm does not allow duplicate e-mails);
-- the user is already linked to a federation provider, or is a client's service account;
+- the user is linked to an LDAP entry that still exists, also if it was renamed, or to another federation provider;
+- the user is a client's service account;
 - the realm has no enabled LDAP provider, several (choose one), or the provider does not import users.
 
 ### Preview
@@ -150,12 +154,28 @@ by the Admin REST API. Set `KC_CLIENT_REALM` when the client is in a different r
 
 Nothing else: the extension has no configuration, it uses the realm's LDAP provider settings.
 
+## Two ways to keep people who left
+
+**Let Keycloak keep them** (simplest): **User federation** > the LDAP provider > **Synchronization settings** > turn
+**Remove invalid users during searches** off. When an LDAP entry is deleted, Keycloak then shows its user as disabled
+instead of deleting them. ID, roles, groups and the link to the deleted entry stay. A new entry with the same username is
+not picked up (the sync reports it as failed), because its UUID is another one. Linking replaces the stale link: the message
+of the preview says "replaces the link to the deleted entry ...".
+
+Before turning it off, keep in mind: with a wrong **Users DN** or an LDAP filter that is too narrow, users look disabled
+instead of being deleted; roles stay until somebody removes them, e.g.
+[keycloak-user-cleanup](../keycloak-user-cleanup/README.md); **Remove imported** in the provider's menu still deletes all.
+
+**Local placeholders**: the option stays on, and something else creates a local user with the old ID after Keycloak has
+deleted the original one, see below.
+
+An entry restored from the Active Directory recycle bin has its old `objectGUID`: nothing needs to be linked.
+
 ## Recommended procedure for returning people
 
-1. Do **not** delete the local placeholder when the person's new LDAP entry is created.
-2. Until linked, the person cannot sign in: the username belongs to the disabled placeholder, so Keycloak does not
-   import the new entry (the periodic sync reports it as failed: "already exists in Keycloak database but is not
-   linked to federation provider").
+1. Do **not** delete the disabled user or placeholder when the person's new LDAP entry is created.
+2. Until linked, the person cannot sign in: the username belongs to the disabled user, so Keycloak does not
+   import the new entry (the periodic sync reports it as failed).
 3. Link: tab, REST or script. Preview first if in doubt.
 
 Placeholders with a given ID can be created without touching the database: `POST /admin/realms/{realm}/partialImport`
@@ -170,6 +190,6 @@ the ID. Create it after the LDAP entry is gone: while the entry exists, the user
 | Tab: "Error could not save item! ... 403" or no Save | The admin has no `manage-realm`: use the REST endpoint or the script. |
 | `No LDAP entry with <attr>=<username> under <DN>` | The entry does not exist yet, is outside the Users DN, or the User LDAP filter excludes it (e.g. a filter for enabled AD accounts). |
 | `email ... already exists in Keycloak` | Another user has the new e-mail, often an earlier import of the same person. Delete or change that user, then link. |
-| `already linked to the user federation provider` | Nothing to do, the user is an LDAP user already. |
+| `already linked to the LDAP entry ..., which still exists` | Nothing to do, or the entry was renamed: then the user belongs to the renamed one. |
 | `several enabled LDAP providers` | Pass the provider: `?provider=<name>`, `--provider <name>`, or the tab's **LDAP provider** field. |
 | Header still shows "Disabled" after attach in the tab | The page is not reloaded by the admin console: reload it. |

@@ -24,6 +24,7 @@ import org.testcontainers.Testcontainers;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
 import com.unboundid.ldap.listener.InMemoryListenerConfig;
@@ -168,6 +169,50 @@ public class LdapRelinkTest {
 		HttpResponse<String> again = api.post(relink(id) + "/attach", null);
 		expect(409, again);
 		assertTrue(again.body().contains("already linked"), again.body());
+	}
+
+	/** With "Remove invalid users during searches" off, Keycloak keeps the user of a deleted entry, disabled and linked. */
+	@Test
+	public void replacesTheLinkToADeletedEntryButNotToARenamedOne() throws Exception {
+		removeInvalidUsers(false);
+		try {
+			ldapUser("erin", "Erin", "Old", "erin.old@example.org");
+			ldapUser("frank", "Frank", "F", "frank@example.org");
+			String erin = imported("erin");
+			String frank = imported("frank");
+			assertTrue(api.json(relink(erin)).get("problems").get(0).asText().contains("still exists. Nothing to do"));
+
+			ldap.delete("uid=erin," + PEOPLE);
+			expect(204, api.post("/admin/realms/" + REALM + "/clear-user-cache", null));
+			assertFalse(user(erin).get("enabled").asBoolean());
+			ldapUser("erin", "Erin", "New", "erin@example.org");
+			assertFalse(user(erin).get("enabled").asBoolean());
+			expect(200, api.post(relink(erin) + "/attach", null));
+			JsonNode linked = user(erin);
+			assertTrue(linked.get("enabled").asBoolean());
+			assertEquals("erin@example.org", linked.get("email").asText());
+
+			ldap.modifyDN("uid=frank," + PEOPLE, "uid=franklin", true);
+			ldapUser("frank", "Another", "Frank", "frank2@example.org");
+			HttpResponse<String> refused = api.post(relink(frank) + "/attach", null);
+			expect(409, refused);
+			assertTrue(refused.body().contains("under the username 'franklin'"), refused.body());
+		} finally {
+			removeInvalidUsers(true);
+		}
+	}
+
+	private static void removeInvalidUsers(boolean on) throws Exception {
+		String path = "/admin/realms/" + REALM + "/components/" + providerId;
+		ObjectNode component = (ObjectNode) api.json(path);
+		((ObjectNode) component.get("config")).putArray("removeInvalidUsersEnabled").add(String.valueOf(on));
+		expect(204, api.send(api.request(base + path, api.bearer()).header("Content-Type", "application/json")
+				.PUT(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(component)))));
+	}
+
+	/** Looking a user up imports them. */
+	private static String imported(String username) throws Exception {
+		return api.json("/admin/realms/" + REALM + "/users?exact=true&username=" + username).get(0).get("id").asText();
 	}
 
 	@Test

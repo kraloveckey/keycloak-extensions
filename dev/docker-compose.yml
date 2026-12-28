@@ -14,7 +14,7 @@ services:
       KC_HOSTNAME_ADMIN: http://admin.auth.localhost:8080
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: 'true'
-      # admin console tab of keycloak-ldap-relink
+      # admin console tabs of keycloak-ldap-relink and keycloak-event-notification
       KC_FEATURES: declarative-ui
     volumes:
       - ../keycloak-impersonation/target/keycloak-impersonation.jar:/opt/keycloak/providers/keycloak-impersonation.jar:ro
@@ -22,6 +22,10 @@ services:
       - ../keycloak-access-policy/target/keycloak-access-policy.jar:/opt/keycloak/providers/keycloak-access-policy.jar:ro
       - ../keycloak-idp-link-by-attribute/target/keycloak-idp-link-by-attribute.jar:/opt/keycloak/providers/keycloak-idp-link-by-attribute.jar:ro
       - ../keycloak-ldap-relink/target/keycloak-ldap-relink.jar:/opt/keycloak/providers/keycloak-ldap-relink.jar:ro
+      - ../keycloak-google-workspace/target/keycloak-google-workspace.jar:/opt/keycloak/providers/keycloak-google-workspace.jar:ro
+      - ../keycloak-user-cleanup/target/keycloak-user-cleanup.jar:/opt/keycloak/providers/keycloak-user-cleanup.jar:ro
+      - ../keycloak-event-notification/target/keycloak-event-notification.jar:/opt/keycloak/providers/keycloak-event-notification.jar:ro
+      - ../keycloak-group-rules/target/keycloak-group-rules.jar:/opt/keycloak/providers/keycloak-group-rules.jar:ro
 
   proxy:
     image: nginx:stable

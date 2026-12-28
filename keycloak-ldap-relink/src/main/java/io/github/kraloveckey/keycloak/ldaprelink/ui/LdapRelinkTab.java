@@ -91,6 +91,9 @@ public class LdapRelinkTab implements UiTabProvider, UiTabProviderFactory<Compon
 		RelinkResult.UserState before = result.before();
 		RelinkResult.UserState after = result.after();
 		List<String> changes = new ArrayList<>();
+		if (before.federationLink() != null) {
+			changes.add("replaces the link to the deleted entry " + before.ldapEntryDn());
+		}
 		change(changes, "e-mail", before.email(), after.email());
 		change(changes, "first name", before.firstName(), after.firstName());
 		change(changes, "last name", before.lastName(), after.lastName());
@@ -132,7 +135,7 @@ public class LdapRelinkTab implements UiTabProvider, UiTabProviderFactory<Compon
 
 	@Override
 	public String getHelpText() {
-		return "Links this local user, keeping its ID, to the LDAP entry with the same username.";
+		return "Links this user, keeping its ID, to the LDAP entry with the same username.";
 	}
 
 	@Override

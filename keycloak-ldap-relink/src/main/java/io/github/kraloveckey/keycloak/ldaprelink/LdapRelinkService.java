@@ -32,8 +32,8 @@ import org.keycloak.storage.ldap.mappers.LDAPMappersComparator;
 import org.keycloak.storage.ldap.mappers.LDAPStorageMapper;
 
 /**
- * Links an existing local user to the LDAP entry with the same username, keeping the user's ID, roles, groups and
- * everything else stored for it.
+ * Links an existing user to the LDAP entry with the same username, keeping the user's ID, roles, groups and everything
+ * else stored for it. The user is a local one, or one whose LDAP entry was deleted.
  * <p>
  * The user becomes exactly what Keycloak's own LDAP import would have produced for that entry (same steps as
  * {@code LDAPStorageProvider#doImportUser}: enabled, all LDAP mappers in import mode, federation link, {@code LDAP_ID},
@@ -56,7 +56,7 @@ public class LdapRelinkService {
 	}
 
 	/**
-	 * @param userId     the local user to link
+	 * @param userId     the user to link
 	 * @param providerId the LDAP provider to link to; may be {@code null} when the realm has exactly one enabled
 	 *                   LDAP provider
 	 * @param apply      {@code false} for a preview: nothing is stored
@@ -74,12 +74,15 @@ public class LdapRelinkService {
 		if (user.getServiceAccountClientLink() != null) {
 			problems.add("The user is the service account of a client.");
 		}
-		if (user.getFederationLink() != null) {
-			problems.add("The user is already linked to the user federation provider '" + providerName(user.getFederationLink())
-					+ "'. Only local users can be linked.");
-		}
 
-		ComponentModel providerModel = chooseProvider(providerId, problems);
+		String presentLink = user.getFederationLink();
+		ComponentModel providerModel = chooseProvider(
+				presentLink != null && (providerId == null || providerId.isBlank()) ? presentLink : providerId, problems);
+		if (presentLink != null && (providerModel == null || !presentLink.equals(providerModel.getId()))) {
+			problems.clear();
+			problems.add("The user is already linked to the user federation provider '" + providerName(presentLink)
+					+ "' and can only be linked to another entry of that provider, if it is an LDAP provider.");
+		}
 		RelinkResult.Provider provider = providerModel == null ? null
 				: new RelinkResult.Provider(providerModel.getId(), providerModel.getName());
 		if (!problems.isEmpty()) {
@@ -88,6 +91,14 @@ public class LdapRelinkService {
 
 		LDAPStorageProvider ldap = ldapProvider(providerModel);
 		LDAPConfig config = ldap.getLdapIdentityStore().getConfig();
+
+		if (presentLink != null) {
+			String problem = whyLinkIsNotStale(ldap, config, user);
+			if (problem != null) {
+				problems.add(problem);
+				return new RelinkResult(false, user.getId(), provider, null, before, null, problems);
+			}
+		}
 
 		List<LDAPObject> entries = findByUsername(ldap, config, user.getUsername());
 		if (entries.isEmpty()) {
@@ -146,12 +157,34 @@ public class LdapRelinkService {
 			if (userCache != null) {
 				userCache.evict(realm, user);
 			}
-			LOG.infof("Linked user '%s' (ID %s) in realm '%s' to LDAP entry '%s' (LDAP_ID %s) of provider '%s'",
-					user.getUsername(), user.getId(), realm.getName(), dn, uuid, providerModel.getName());
+			LOG.infof("Linked user '%s' (ID %s) in realm '%s' to LDAP entry '%s' (LDAP_ID %s) of provider '%s'%s",
+					user.getUsername(), user.getId(), realm.getName(), dn, uuid, providerModel.getName(),
+					presentLink == null ? "" : ", replacing the link to the deleted entry with LDAP_ID " + before.ldapId());
 		} else {
 			session.getTransactionManager().setRollbackOnly();
 		}
 		return new RelinkResult(apply, user.getId(), provider, ldapEntry, before, after, problems);
+	}
+
+	/**
+	 * A linked user may only get another entry if the one it was linked to is gone. Otherwise an account that was merely
+	 * renamed in LDAP would lose its Keycloak user to whoever has the old username now.
+	 *
+	 * @return {@code null} if the present link is stale
+	 */
+	private String whyLinkIsNotStale(LDAPStorageProvider ldap, LDAPConfig config, UserModel user) {
+		String ldapId = user.getFirstAttribute(LDAPConstants.LDAP_ID);
+		if (ldapId == null) {
+			return null;
+		}
+		LDAPObject present = ldap.loadLDAPUserByUuid(realm, ldapId);
+		if (present == null) {
+			return null;
+		}
+		String username = present.getAttributeAsString(config.getUsernameLdapAttribute());
+		return "The user is already linked to the LDAP entry " + present.getDn() + ", which still exists"
+				+ (user.getUsername().equalsIgnoreCase(username) ? ". Nothing to do."
+						: " under the username '" + username + "'. Only links to deleted entries are replaced.");
 	}
 
 	/**
