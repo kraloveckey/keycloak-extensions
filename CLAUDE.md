@@ -13,8 +13,14 @@ keycloak-extensions: Keycloak extensions (Keycloak 26.7 or newer), one Maven mod
 - `keycloak-login-notification`: `Authenticator` "Login notification e-mail" (id `login-notification`).
 - `keycloak-idp-link-by-attribute`: first-broker-login `Authenticator` "Detect existing broker user by attribute"
   (id `idp-detect-existing-by-attribute`).
-- `keycloak-ldap-relink`: admin REST provider + admin console tab (`UiTabProvider`) that link a local user, keeping
+- `keycloak-ldap-relink`: admin REST provider + admin console tab (`UiTabProvider`) that link an existing user, keeping
   its ID, to the LDAP entry with the same username. See `keycloak-ldap-relink/CLAUDE.md`.
+- `keycloak-google-workspace`: two `UserStorageProviderFactory` + `ImportSynchronization` providers without lookups
+  (`google-group-sync`, `google-idp-link-sync`) that sync group members and identity provider links from Google. See
+  `keycloak-google-workspace/CLAUDE.md`.
+- `keycloak-user-cleanup`: removes roles, groups and links of disabled users. See its `CLAUDE.md`.
+- `keycloak-event-notification`: e-mails about admin events. See its `CLAUDE.md`.
+- `keycloak-group-rules`: group membership by rules. See its `CLAUDE.md`.
 
 ## Commands
 
@@ -26,7 +32,8 @@ docker compose -f dev/docker-compose.yml up                    # Keycloak (KEYCL
 ```
 
 Keycloak artifacts are declared with `${keycloak.version}` directly (no third-party BOM: those are not published for
-every Keycloak patch). Unit tests need nothing, the impersonation and ldap-relink integration tests need Docker.
+every Keycloak patch). Unit tests need nothing, the impersonation, ldap-relink and google-workspace
+integration tests need Docker.
 
 ## keycloak-access-policy
 
@@ -66,3 +73,6 @@ every Keycloak patch). Unit tests need nothing, the impersonation and ldap-relin
 `.github/workflows/release.yml` + `.github/scripts/plan-release.sh`: daily, on push to main and manually; one GitHub
 release per (root version, Keycloak version), tag `v<version>-kc<keycloak>`, assets
 `<module>-<version>-kc<keycloak>.jar`. Details in README.md.
+
+`scripts/update-keycloak.sh` (server side, no build) relies on this tag and asset naming; keep them in step. Check it with
+`shellcheck`.
