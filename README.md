@@ -124,8 +124,12 @@ Settings are environment variables or a file named by `UPDATE_CONFIG`; `--help` 
 KC_HOME=/opt/keycloak
 PROXY_SERVICE=nginx
 KC_CHECK_URL=https://127.0.0.1:8443/
-BACKUP_CMD='runuser -u postgres -- pg_dump -Fc keycloak > /var/backups/keycloak-$(date +%F-%H%M).dump'
+BACKUP_CMD='runuser -u postgres -- pg_dump -Fc keycloak > /var/backups/keycloak/keycloak-$(date +%F-%H%M).dump &&
+  ls -1t /var/backups/keycloak/keycloak-*.dump | tail -n +6 | xargs -r rm --'
 ```
+
+This `BACKUP_CMD` keeps the five newest dumps; the script itself never deletes backups or old installations. Dumps contain
+password hashes and client secrets, so create the directory for root only: `install -d -m 700 /var/backups/keycloak`.
 
 `KC_CHECK_URL` has to be a page that the running Keycloak answers, with the port and `http-relative-path` of your
 `keycloak.conf`; the script refuses to start if it does not. While Keycloak starts it answers with 503, which counts as
